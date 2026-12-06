@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101a22">
+    <meta name="description" content="Atlas Docs system architecture, RAG workflow, retrieval decisions, and deployment map.">
+    <title>Atlas Docs — System Architecture</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --canvas: #101a22;
+        --panel: #17242e;
+        --panel-raised: #1c2b36;
+        --line: #2a3b46;
+        --text: #e8eee9;
+        --muted: #9aabae;
+        --soft: #cad5d0;
+        --green: #9fe0bb;
+        --green-dark: #183c36;
+        --blue: #a7d6ef;
+        --blue-dark: #203d4e;
+        --amber: #f0cc8a;
+        --amber-dark: #433722;
+        --purple: #c8b9ef;
+        --purple-dark: #352e4c;
+        --coral: #f0a99a;
+        --coral-dark: #472e2c;
+        --radius: 14px;
+      }
+
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(ellipse at 82% -10%, #1e3a3b 0, transparent 38rem),
+          var(--canvas);
+        color: var(--text);
+        font: 14px/1.6 "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      }
+      a { color: var(--green); text-decoration-color: #9fe0bb66; text-underline-offset: 3px; }
+      a:hover { text-decoration-color: currentColor; }
+      code, .eyebrow, .step-number, .tag, .legend {
+        font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+      }
+      code {
+        padding: 2px 5px;
+        border: 1px solid #ffffff12;
+        border-radius: 5px;
+        background: #0c151c;
+        color: #d2e8d9;
+        font-size: .88em;
+      }
+      .page { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+      .masthead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 23px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; letter-spacing: -.3px; }
+      .brand-mark {
+        display: grid;
+        width: 31px;
+        height: 31px;
+        place-items: center;
+        border: 1px solid #9fe0bb44;
+        border-radius: 9px;
+        background: var(--green-dark);
+        color: var(--green);
+        font-size: 15px;
+      }
+      .masthead nav { display: flex; flex-wrap: wrap; gap: 19px; }
+      .masthead nav a { color: var(--muted); font-size: 12px; text-decoration: none; }
+      .masthead nav a:hover { color: var(--text); }
+      .hero { padding: 59px 0 33px; }
+      .eyebrow { color: var(--green); font-size: 10px; letter-spacing: 1.4px; text-transform: uppercase; }
+      h1, h2, h3, p { margin-top: 0; }
+      h1 { max-width: 760px; margin: 12px 0 14px; font-size: clamp(32px, 5vw, 52px); line-height: 1.08; letter-spacing: -2px; }
+      .hero-copy { max-width: 730px; margin: 0; color: var(--muted); font-size: 15px; }
+      .hero-copy strong { color: var(--soft); font-weight: 600; }
+      .metadata { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 23px; }
+      .tag {
+        padding: 5px 9px;
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        color: #b6c3c0;
+        font-size: 10px;
+      }
+      main { padding-bottom: 55px; }
+      section { scroll-margin-top: 24px; margin-top: 27px; }
+      .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 13px; }
+      .section-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.45px; }
+      .section-heading p { max-width: 530px; margin: 0; color: var(--muted); font-size: 12px; text-align: right; }
+      .panel { border: 1px solid var(--line); border-radius: var(--radius); background: #15212aeb; }
+      .topology { display: grid; grid-template-columns: 1fr 34px 1fr 34px 1fr; align-items: stretch; gap: 9px; padding: 17px; }
+      .topology-node {
+        min-width: 0;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: var(--panel);
+      }
+      .topology-node .node-type { display: block; margin-bottom: 7px; color: var(--muted); font: 10px "Cascadia Code", Consolas, monospace; letter-spacing: .5px; text-transform: uppercase; }
+      .topology-node h3 { margin: 0 0 5px; font-size: 15px; }
+      .topology-node p { margin: 0; color: var(--muted); font-size: 11px; }
+      .topology-node.browser { border-color: #547a66; }
+      .topology-node.api { border-color: #587d91; }
+      .topology-arrow { display: grid; place-items: center; color: #718b88; font-size: 21px; }
+      .system-foot {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0 19px 16px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .system-foot strong { color: var(--soft); font-weight: 500; }
+      .workflow { padding: 19px; }
+      .workflow-title { display: flex; align-items: center; gap: 10px; margin-bottom: 15px; }
+      .workflow-title h3 { margin: 0; font-size: 14px; }
+      .workflow-title p { margin: 0 0 0 auto; color: var(--muted); font-size: 11px; }
+      .flow {
+        display: flex;
+        align-items: stretch;
+        gap: 7px;
+      }
+      .flow-step {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 12px 11px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--panel);
+      }
+      .flow-step h4 { margin: 5px 0 4px; font-size: 12px; line-height: 1.35; }
+      .flow-step p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+      .step-number { color: #809394; font-size: 9px; }
+      .flow-arrow { display: grid; flex: 0 0 17px; place-items: center; color: #748a88; font-size: 17px; }
+      .node-green { border-color: #507765; background: linear-gradient(155deg, #1a302c, var(--panel)); }
+      .node-blue { border-color: #4a6b80; background: linear-gradient(155deg, #1c2e3b, var(--panel)); }
+      .node-amber { border-color: #716142; background: linear-gradient(155deg, #332c20, var(--panel)); }
+      .node-purple { border-color: #625778; background: linear-gradient(155deg, #2b263a, var(--panel)); }
+      .node-coral { border-color: #76524b; background: linear-gradient(155deg, #342624, var(--panel)); }
+      .branch-label { display: flex; align-items: center; gap: 9px; margin: 18px 0 9px; color: var(--muted); font-size: 10px; }
+      .branch-label::after { height: 1px; flex: 1; background: var(--line); content: ""; }
+      .retrieval-branches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .branch {
+        padding: 13px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #111d25;
+      }
+      .branch h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; font-size: 12px; }
+      .branch p { margin: 0; color: var(--muted); font-size: 10px; }
+      .branch .branch-index { color: var(--blue); font: 10px "Cascadia Code", Consolas, monospace; }
+      .merge-note {
+        margin-top: 10px;
+        padding: 10px 12px;
+        border-left: 2px solid var(--amber);
+        border-radius: 0 7px 7px 0;
+        background: #f0cc8a0d;
+        color: #c8bda8;
+        font-size: 10px;
+      }
+      .merge-note strong { color: var(--amber); }
+      .legend { display: flex; flex-wrap: wrap; gap: 13px; margin: 11px 1px 0; color: var(--muted); font-size: 9px; }
+      .legend span { display: inline-flex; align-items: center; gap: 6px; }
+      .legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+      .legend .l-blue { background: var(--blue); }
+      .legend .l-amber { background: var(--amber); }
+      .legend .l-purple { background: var(--purple); }
+      .legend .l-coral { background: var(--coral); }
+      .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+      .detail-card { padding: 17px; }
+      .detail-card h3 { margin: 0 0 5px; font-size: 14px; }
+      .detail-card > p { margin: 0 0 13px; color: var(--muted); font-size: 11px; }
+      .kv { display: grid; grid-template-columns: minmax(116px, .7fr) 1.3fr; gap: 0; border-top: 1px solid var(--line); }
+      .kv dt, .kv dd { margin: 0; padding: 8px 0; border-bottom: 1px solid #25343e; font-size: 10px; }
+      .kv dt { color: #90a09f; }
+      .kv dd { color: var(--soft); }
+      .deployment { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; padding: 16px; }
+      .deploy-node { padding: 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+      .deploy-node .node-type { color: var(--muted); font: 9px "Cascadia Code", Consolas, monospace; text-transform: uppercase; }
+      .deploy-node h3 { margin: 6px 0 3px; font-size: 12px; }
+      .deploy-node p { margin: 0; color: var(--muted); font-size: 10px; }
+      .warning {
+        display: flex;
+        gap: 11px;
+        margin-top: 12px;
+        padding: 13px 15px;
+        border: 1px solid #66543a;
+        border-radius: 10px;
+        background: #2b251b;
+        color: #d4c6a9;
+        font-size: 11px;
+      }
+      .warning strong { color: var(--amber); }
+      .warning-icon { flex: 0 0 auto; color: var(--amber); }
+      details { border-top: 1px solid var(--line); }
+      summary { padding: 11px 0; color: var(--soft); font-size: 11px; cursor: pointer; }
+      details p { margin: -2px 0 13px; color: var(--muted); font-size: 11px; }
+      .source-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+      .source-list a { padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--blue); font: 10px "Cascadia Code", Consolas, monospace; text-decoration: none; }
+      .source-list a:hover { border-color: #7195a7; background: #1c2e3b; }
+      footer { padding: 18px 0 26px; border-top: 1px solid var(--line); color: #849397; font-size: 10px; }
+
+      @media (max-width: 850px) {
+        .flow { flex-wrap: wrap; }
+        .flow-step { flex-basis: 27%; }
+        .flow-arrow { flex-basis: 12px; }
+        .deployment { grid-template-columns: repeat(2, 1fr); }
+      }
+      @media (max-width: 620px) {
+        .page { width: min(100% - 26px, 540px); }
+        .masthead { align-items: flex-start; flex-direction: column; padding: 17px 0; }
+        .masthead nav { gap: 13px; }
+        .hero { padding-top: 38px; }
+        .section-heading { align-items: flex-start; flex-direction: column; }
+        .section-heading p { text-align: left; }
+        .topology { grid-template-columns: 1fr; }
+        .topology-arrow { min-height: 15px; transform: rotate(90deg); }
+        .workflow { padding: 13px; }
+        .workflow-title { align-items: flex-start; flex-direction: column; }
+        .workflow-title p { margin: 0; }
+        .flow { display: grid; grid-template-columns: 1fr; }
+        .flow-step { padding: 11px; }
+        .flow-arrow { min-height: 14px; transform: rotate(90deg); }
+        .retrieval-branches, .two-col { grid-template-columns: 1fr; }
+        .deployment { grid-template-columns: 1fr 1fr; padding: 11px; }
+      }
+      @media print {
+        :root { color-scheme: light; --canvas: white; --panel: #f4f7f5; --text: #17242e; --muted: #52646c; --soft: #283a43; --line: #cbd4d8; }
+        body { background: white; color: #17242e; }
+        .panel, .topology-node, .flow-step, .branch, .deploy-node { background: #f7f9f8; }
+        .masthead nav { display: none; }
+        details > * { display: block; }
+        a { color: #245c45; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead">
+        <a class="brand" href="#overview" aria-label="Atlas Docs architecture overview">
+          <span class="brand-mark" aria-hidden="true">A</span>
+          <span>Atlas Docs <span style="color: var(--muted); font-weight: 400;">/ architecture</span></span>
+        </a>
+        <nav aria-label="Diagram sections">
+          <a href="#overview">System map</a>
+          <a href="#ingestion">Ingestion</a>
+          <a href="#query">Chat workflow</a>
+          <a href="#retrieval">Retrieval details</a>
+          <a href="#deployment">Deployment</a>
+        </nav>
+      </header>
+
+      <div class="hero" id="overview">
+        <div class="eyebrow">Developer reference · v1</div>
+        <h1>From a file upload to a cited answer.</h1>
+        <p class="hero-copy">
+          A code-aligned map of Atlas Docs: the service boundaries, ingestion and chat paths,
+          the <strong>hybrid retrieval → threshold → MMR</strong> ranking sequence, and where
+          state is persisted. This describes the current implementation, not a future-state design.
+        </p>
+        <div class="metadata" aria-label="Technology stack">
+          <span class="tag">React + TypeScript</span>
+          <span class="tag">FastAPI</span>
+          <span class="tag">LangGraph</span>
+          <span class="tag">SQLite / FTS5</span>
+          <span class="tag">OpenAI API</span>
+        </div>
+      </div>
+
+      <main>
+        <section aria-labelledby="system-title">
+          <div class="section-heading">
+            <h2 id="system-title">1. Runtime boundaries</h2>
+            <p>Browser traffic is same-origin in Compose; the model key stays on the API server.</p>
+          </div>
+          <div class="panel">
+            <div class="topology" role="list" aria-label="Runtime component flow">
+              <article class="topology-node browser" role="listitem">
+                <span class="node-type">Presentation</span>
+                <h3>React application</h3>
+                <p>Document library, upload, chat, retrieval-mode selector, and source excerpts. Calls <code>/api/v1</code>.</p>
+              </article>
+              <div class="topology-arrow" aria-hidden="true">→</div>
+              <article class="topology-node" role="listitem">
+                <span class="node-type">Web / reverse proxy</span>
+                <h3>Nginx</h3>
+                <p>Serves the built SPA, forwards <code>/api/</code> to FastAPI, and falls back to <code>index.html</code>.</p>
+              </article>
+              <div class="topology-arrow" aria-hidden="true">→</div>
+              <article class="topology-node api" role="listitem">
+                <span class="node-type">Application boundary</span>
+                <h3>FastAPI</h3>
+                <p>Validates request/response contracts, enforces upload limits, and dispatches ingestion and chat use cases.</p>
+              </article>
+            </div>
+            <div class="system-foot">
+              <span><strong>Application composition:</strong> <code>main.py</code> wires settings, SQLite, OpenAI, and the checkpointed graph.</span>
+              <span><strong>External provider:</strong> OpenAI embeddings and chat completions.</span>
+            </div>
+          </div>
+        </section>
+
+        <section id="ingestion" aria-labelledby="ingestion-title">
+          <div class="section-heading">
+            <h2 id="ingestion-title">2. Document ingestion</h2>
+            <p>Upload is synchronous in this MVP: the response arrives after extraction, embedding, and persistence.</p>
+          </div>
+          <div class="panel workflow">
+            <div class="workflow-title">
+              <h3>POST <code>/api/v1/documents</code></h3>
+              <p>Accepted: PDF, UTF-8 TXT, Markdown, CSV · defaults: 10 MB, 1,000 chunks max</p>
+            </div>
+            <div class="flow" aria-label="Document ingestion steps">
+              <article class="flow-step node-green">
+                <span class="step-number">01 · HTTP</span>
+                <h4>Validate upload</h4>
+                <p>Sanitize filename; enforce file-size limit; check supported extension.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-blue">
+                <span class="step-number">02 · documents</span>
+                <h4>Extract text</h4>
+                <p>pypdf for PDF; UTF-8 decoding for text. Empty/scanned PDFs are rejected.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-blue">
+                <span class="step-number">03 · chunking</span>
+                <h4>Split with overlap</h4>
+                <p>900-character chunks, 140-character overlap by default; reject over 1,000 chunks.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-purple">
+                <span class="step-number">04 · embeddings</span>
+                <h4>Embed in batches</h4>
+                <p><code>text-embedding-3-small</code>; batches of 64 chunks per provider request.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-amber">
+                <span class="step-number">05 · persistence</span>
+                <h4>Commit searchable data</h4>
+                <p>One transaction writes document metadata, chunk text/vector JSON, and FTS5 rows.</p>
+              </article>
+            </div>
+            <div class="branch-label">Persisted in the same SQLite database file</div>
+            <div class="retrieval-branches">
+              <div class="branch">
+                <h4><span class="branch-index">A</span> Relational tables</h4>
+                <p><code>documents</code> stores filename, type, byte size, timestamp. <code>chunks</code> stores ordered text and JSON-serialized embeddings with a document foreign key.</p>
+              </div>
+              <div class="branch">
+                <h4><span class="branch-index">B</span> SQLite FTS5 index</h4>
+                <p><code>chunk_fts</code> mirrors chunk IDs, document IDs, and text; Unicode tokenization supports keyword retrieval and BM25 ranking.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="query" aria-labelledby="query-title">
+          <div class="section-heading">
+            <h2 id="query-title">3. Chat and LangGraph workflow</h2>
+            <p>The user selects <code>hybrid</code> or <code>semantic</code>; both paths share the same graph.</p>
+          </div>
+          <div class="panel workflow">
+            <div class="workflow-title">
+              <h3>POST <code>/api/v1/chat</code> → compiled graph</h3>
+              <p>State includes question, mode, rewritten query, contexts, answer, and message history.</p>
+            </div>
+            <div class="flow" aria-label="LangGraph chat workflow">
+              <article class="flow-step">
+                <span class="step-number">START</span>
+                <h4>Chat request</h4>
+                <p>Question, mode, optional thread ID. API creates a UUID when absent.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-purple">
+                <span class="step-number">NODE 1 · rewrite_query</span>
+                <h4>Make query standalone</h4>
+                <p>OpenAI chat model uses recent thread messages (up to 6, 500 chars each); output capped at 120 tokens.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-blue">
+                <span class="step-number">NODE 2 · retrieve_context</span>
+                <h4>Embed and retrieve</h4>
+                <p>Embed rewritten query, then run the selected retrieval strategy over stored chunks.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-green">
+                <span class="step-number">NODE 3 · answer_question</span>
+                <h4>Generate grounded answer</h4>
+                <p>Up to 5 excerpts, treated as untrusted evidence; request inline [n] citations; cap at 900 tokens.</p>
+              </article>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <article class="flow-step node-amber">
+                <span class="step-number">END</span>
+                <h4>Return + checkpoint</h4>
+                <p>Answer, rewritten query, source excerpts, thread ID, and retrieval mode.</p>
+              </article>
+            </div>
+
+            <div class="branch-label">Inside retrieve_context: candidate generation depends on the selected mode</div>
+            <div class="retrieval-branches">
+              <div class="branch">
+                <h4><span class="branch-index">01</span> Semantic mode</h4>
+                <p>Cosine similarity ranks stored vectors; up to 20 candidates (4 × final limit) are passed to relevance filtering and MMR.</p>
+              </div>
+              <div class="branch">
+                <h4><span class="branch-index">02</span> Hybrid mode</h4>
+                <p>Semantic candidates plus FTS5/BM25 keyword candidates are combined with reciprocal-rank fusion (RRF, <code>k = 60</code>), then passed to the same relevance gate and MMR.</p>
+              </div>
+            </div>
+
+            <div class="merge-note">
+              <strong>Answer safety:</strong> the answer node labels excerpts as untrusted data and instructs the model to answer only from them. If no candidate passes the relevance gate, it returns a “not sufficiently relevant” response without an answer-generation call.
+            </div>
+          </div>
+          <div class="legend" aria-label="Diagram legend">
+            <span><i></i> workflow / application</span>
+            <span><i class="l-blue"></i> retrieval / data</span>
+            <span><i class="l-amber"></i> persistence / ranking</span>
+            <span><i class="l-purple"></i> model calls</span>
+            <span><i class="l-coral"></i> constraints / caveats</span>
+          </div>
+        </section>
+
+        <section id="retrieval" aria-labelledby="retrieval-title">
+          <div class="section-heading">
+            <h2 id="retrieval-title">4. Retrieval ranking details</h2>
+            <p>Threshold is applied to cosine similarity—not the smaller, differently scaled raw RRF value.</p>
+          </div>
+          <div class="two-col">
+            <article class="panel detail-card">
+              <h3>Candidate relevance and score gate</h3>
+              <p>Each chunk’s query relevance is cosine similarity between its stored vector and the rewritten-query vector.</p>
+              <dl class="kv">
+                <dt>Minimum cosine</dt><dd><code>0.60</code> inclusive; lower-scoring candidates are discarded.</dd>
+                <dt>Semantic relevance</dt><dd>Cosine similarity.</dd>
+                <dt>Hybrid relevance</dt><dd><code>0.7 × cosine + 0.3 × normalized RRF</code>.</dd>
+                <dt>Normalization</dt><dd>RRF score divided by the highest fused candidate score.</dd>
+                <dt>No qualifying results</dt><dd>Return no citations and a low-relevance message; do not generate an unsupported answer.</dd>
+              </dl>
+            </article>
+            <article class="panel detail-card">
+              <h3>MMR diversity selection</h3>
+              <p>Greedily select the highest marginal value; after the first result, account for redundancy with already-selected chunks.</p>
+              <dl class="kv">
+                <dt>Formula</dt><dd><code>λ × relevance − (1 − λ) × max similarity to selected</code></dd>
+                <dt>Lambda (λ)</dt><dd><code>0.7</code>: relevance is weighted more than diversity.</dd>
+                <dt>Redundancy</dt><dd>Cosine similarity between candidate and selected chunk vectors.</dd>
+                <dt>Final context</dt><dd>At most 5 diversified chunks, in MMR selection order.</dd>
+                <dt>Response score</dt><dd><code>score</code> is query cosine; <code>mmr_score</code> records marginal rank value.</dd>
+              </dl>
+            </article>
+          </div>
+          <div class="panel" style="margin-top: 14px; padding: 0 16px;">
+            <details>
+              <summary>Why use a cosine threshold and not a threshold on RRF?</summary>
+              <p>RRF combines rank positions and has a small scale (for example, two top-ranked contributions are roughly 0.03). A value of 0.60 on raw RRF would eliminate every result. The 0.60 gate therefore refers to query-to-chunk cosine; normalized RRF contributes only to hybrid MMR relevance.</p>
+            </details>
+            <details>
+              <summary>What does this implementation not do?</summary>
+              <p>It does not use a hosted vector database, cross-encoder reranker, OCR, PDF page-level citations, query expansion, or a calibrated relevance model. Similarity scores are retrieval signals, not probabilities that an answer is correct.</p>
+            </details>
+          </div>
+        </section>
+
+        <section id="deployment" aria-labelledby="deployment-title">
+          <div class="section-heading">
+            <h2 id="deployment-title">5. Local deployment and runtime state</h2>
+            <p>Compose is a single-host developer setup; the API container runs as a non-root user.</p>
+          </div>
+          <div class="panel deployment" aria-label="Docker Compose services and state">
+            <article class="deploy-node">
+              <span class="node-type">Service · web</span>
+              <h3>Nginx + built React app</h3>
+              <p><code>WEB_HOST:WEB_PORT</code> → container port <code>80</code> (defaults: <code>127.0.0.1:8080</code>).</p>
+            </article>
+            <article class="deploy-node">
+              <span class="node-type">Service · api</span>
+              <h3>FastAPI + Uvicorn</h3>
+              <p><code>API_PORT</code> is internal (default <code>8000</code>); host bind is <code>0.0.0.0</code> inside Compose, then health-checked.</p>
+            </article>
+            <article class="deploy-node">
+              <span class="node-type">Named volume</span>
+              <h3><code>atlas-data</code></h3>
+              <p>Persists SQLite docs, chunks, FTS5 data, and LangGraph checkpoints.</p>
+            </article>
+            <article class="deploy-node">
+              <span class="node-type">Environment secret</span>
+              <h3><code>OPENAI_API_KEY</code></h3>
+              <p>Injected to the API service from local <code>.env</code>.</p>
+            </article>
+          </div>
+          <div class="warning">
+            <span class="warning-icon" aria-hidden="true">!</span>
+            <span><strong>Scale and trust boundary:</strong> current vector search loads all chunk vectors into API memory and computes cosine in-process. SQLite and the local named volume are single-instance choices. There is no authentication or tenant isolation; don’t expose this deployment to untrusted users.</span>
+          </div>
+        </section>
+
+        <section aria-labelledby="source-title">
+          <div class="section-heading">
+            <h2 id="source-title">6. Read the implementation</h2>
+            <p>Links point to the source files that own each step.</p>
+          </div>
+          <div class="panel detail-card">
+            <div class="source-list">
+              <a href="../src/doc_ai_agent/main.py">main.py · app lifecycle</a>
+              <a href="../src/doc_ai_agent/api/router.py">api/router.py · HTTP routes</a>
+              <a href="../src/doc_ai_agent/api/schemas.py">api/schemas.py · contracts</a>
+              <a href="../src/doc_ai_agent/services/ingestion.py">services/ingestion.py</a>
+              <a href="../src/doc_ai_agent/documents/processing.py">documents/processing.py</a>
+              <a href="../src/doc_ai_agent/providers/openai.py">providers/openai.py</a>
+              <a href="../src/doc_ai_agent/rag/retrieval.py">rag/retrieval.py · RRF + MMR</a>
+              <a href="../src/doc_ai_agent/workflows/chat.py">workflows/chat.py · LangGraph</a>
+              <a href="../src/doc_ai_agent/persistence/sqlite.py">persistence/sqlite.py</a>
+              <a href="../frontend/src/App.tsx">frontend/src/App.tsx</a>
+              <a href="../compose.yaml">compose.yaml</a>
+              <a href="../README.md">README.md · setup and decisions</a>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer>
+        Atlas Docs · Architecture reference for the current repository. Retrieval values reflect the implementation defaults; see source and environment configuration before changing them.
+      </footer>
+    </div>
+  </body>
+</html>
